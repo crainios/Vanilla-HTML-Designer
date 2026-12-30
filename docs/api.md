@@ -113,11 +113,11 @@ received by `shortcodeDisplay` and `renderShortcode` contains `tagName` (also
 available as `type`), `source`, `html` and `display`. The first `source`
 argument remains unchanged for backwards compatibility.
 
-Preview HTML is inserted directly into a protected, non-interactive editor
-container. It therefore inherits the application's styles and naturally uses
-the available width and content height. Only return trusted HTML from the
-application renderer: this mode intentionally does not provide the security
-isolation of an iframe. Preview markup is never included in saved HTML or JSON.
+The editor displays shortcode previews inside sandboxed iframes. Scripts,
+form submissions and nested frames are blocked. The preview does not inherit
+the host page's styles. Block previews use the available width and a height
+of 18rem. Inline previews use a height of 2em. Long content may be clipped.
+Preview markup is never included in saved HTML or JSON.
 Mode switching is available through the API and a two-state toolbar icon whose
 appearance reflects the current mode. The button is disabled when no renderer
 is configured. Hide it with

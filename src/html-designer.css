@@ -104,6 +104,11 @@
     padding: 8px 12px;
 }
 
+.vhd-toolbar-button[data-vhd-toolbar-key="splitTextBlock"]:disabled {
+    opacity: .4;
+    cursor: default;
+}
+
 .vhd-action-button:disabled {
     opacity: .45;
     cursor: default;
@@ -1965,6 +1970,7 @@
     width: 100%;
 }
 
+.vhd-property-action .vhd-convert-table-button,
 .vhd-property-action .vhd-choose-image-button {
     border-color: var(--vhd-accent);
     background: var(--vhd-accent);
@@ -1972,6 +1978,8 @@
     font-weight: 600;
 }
 
+.vhd-property-action .vhd-convert-table-button:hover,
+.vhd-property-action .vhd-convert-table-button:focus-visible,
 .vhd-property-action .vhd-choose-image-button:hover,
 .vhd-property-action .vhd-choose-image-button:focus-visible {
     border-color: #1d4ed8;

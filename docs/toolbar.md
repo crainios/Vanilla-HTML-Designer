@@ -34,6 +34,7 @@ The second row contains paragraph and document commands:
 - Citation
 - Alignment
 - Decrease and Increase indent
+- Split text block (Ctrl/Cmd + Enter) splits a Text block at the caret in the same column. A selection or an empty half disables the action. Inside code the shortcut still exits the code area.
 - Drop cap
 - Custom host actions, when configured
 - Shortcode source/rendered mode
@@ -125,6 +126,7 @@ alignment
 outdent
 indent
 dropCap
+splitTextBlock
 customActions
 shortcodeMode
 exportJson

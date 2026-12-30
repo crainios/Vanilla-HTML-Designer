@@ -1,0 +1,76 @@
+<!doctype html><meta charset="utf-8">
+<link rel="stylesheet" href="../src/html-designer.css">
+<pre id="result">RUNNING</pre><div id="editor"></div>
+<script type="module">
+import HtmlDesigner from '../src/HtmlDesigner.js';
+const root = document.querySelector('#editor');
+const editor = new HtmlDesigner(root);
+const original = editor.getData();
+const blocks = () => editor.getData().rows[0].columns[0].blocks;
+const button = () => root.querySelector('.vhd-convert-table-button');
+const result = document.querySelector('#result');
+function check(value, label) {
+    if (!value) {
+        result.textContent = 'FAIL ' + label;
+        throw Error(label);
+    }
+}
+function load(html) {
+    const data = structuredClone(original);
+    data.rows[0].columns[0].blocks[0].content = html;
+    editor.load(data);
+    const zone = root.querySelector('.vhd-editable-text');
+    zone.focus();
+    zone.querySelector('td').click();
+    check(button(), 'context action');
+    return zone;
+}
+const table = '<table><colgroup><col style="width:30%"><col style="width:70%"></colgroup>'
+    + '<thead><tr><th>A</th><th>B</th></tr></thead><tbody>'
+    + '<tr><td rowspan="2" style="text-align:right"><b>1</b></td><td>2</td></tr>'
+    + '<tr><td>3</td></tr><tr><td colspan="2">4</td></tr></tbody></table>';
+const html = '<p><i>Before</i></p>' + table + '<p>After</p>';
+const zone = load(html);
+zone.querySelector('p').click();
+check(!button(), 'hidden outside table');
+getSelection().collapse(zone.querySelector('th'), 0);
+zone.dispatchEvent(new KeyboardEvent('keyup', {key:'ArrowDown'}));
+check(button(), 'keyboard');
+button().click();
+check(blocks().map(b => b.type).join() === 'text,table,text', 'split');
+const [left, native, right] = blocks();
+check(left.id !== right.id && left.content.includes('<i>Before</i>') && right.content === '<p>After</p>', 'surrounding text');
+check(native.properties.header && native.properties.columnWidths.join() === '30,70', 'header and widths');
+check(native.rows[2][0].properties.mergedInto.row === 1 && native.rows[3][0].properties.colspan === 2, 'merged cells');
+check(native.rows[1][0].content === '<b>1</b>' && native.rows[1][0].properties.textAlign === 'right', 'format');
+check(document.activeElement === root.querySelector('.vhd-table-editor th'), 'focus');
+editor.undo();
+check(button(), 'undo restores context');
+check(blocks().length === 1 && blocks()[0].content === html, 'undo');
+editor.redo();
+check(document.activeElement === root.querySelector('.vhd-table-editor th'), 'redo focus');
+check(blocks()[1]?.type === 'table', 'redo');
+load('<p><br></p>' + table);
+button().click();
+check(blocks().length === 1 && blocks()[0].type === 'table', 'standalone');
+const rich = load('<table><tr><td><a href="/blog">Blog</a><img src="/photo.jpg" alt="Photo"><shortcode>{EMAIL}</shortcode></td></tr></table>');
+for (const selector of ['a','img']) {
+    rich.querySelector(selector).click();
+    check(button(), selector + ' context');
+}
+button().click();
+const content = blocks()[0].rows[0][0].content;
+check(content.includes('href="/blog"') && content.includes('alt="Photo"')
+    && content.includes('<shortcode>{EMAIL}</shortcode>') && !content.includes('data-vhd-shortcode'), 'rich cell');
+let warned = false;
+window.confirm = () => { warned = true; return false; };
+load('<table><tr><th>A</th><td>B</td></tr></table>');
+button().click();
+check(warned && blocks()[0].type === 'text', 'cancel');
+let refused = false;
+window.alert = () => { refused = true; };
+load('<table><tr><td>' + table + '</td></tr></table>');
+button().click();
+check(refused && blocks()[0].type === 'text', 'nested');
+result.textContent = 'PASS';
+</script>

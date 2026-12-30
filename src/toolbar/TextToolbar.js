@@ -1,4 +1,5 @@
-import { serializeShortcodes, shortcodeTextFragment, shortcodePlainText } from '../core/Shortcodes.js?v=0.8.25';
+import { serializeShortcodes, shortcodeTextFragment, shortcodePlainText } from '../core/Shortcodes.js?v=0.8.26';
+import { textBlockCut } from '../core/TextBlockSplitter.js';
 import { VERSION } from '../version.js';
 import emojiCategories from './EmojiData.js';
 import specialCharacterCategories from './SpecialCharacterData.js';
@@ -416,6 +417,8 @@ export default class TextToolbar {
                 && (element === this.activeEditable || this.activeEditable.contains(element))
             ) {
                 this.updateActiveStates();
+            } else {
+                this.splitButton.disabled = true;
             }
         });
     }
@@ -3708,6 +3711,22 @@ export default class TextToolbar {
             dropCapIcon()
         );
 
+        this.splitButton = this.#actionButton(
+            this.t.toolbar.splitTextBlock + ' (Ctrl/Cmd + Enter)',
+            () => this.actions.splitTextBlock(this.activeEditable),
+            `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+                stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                <path d="M3 3h18M3 6h12M3 18h18M3 21h12M3 12h2m3 0h2"/>
+                <circle cx="14" cy="10" r="1.5"/><circle cx="14" cy="14" r="1.5"/>
+                <path d="M15.4 10.7 22 15m-6.6-1.7L22 9"/>
+            </svg>`
+        );
+        this.splitButton.disabled = true;
+        this.splitButton.setAttribute('aria-keyshortcuts', 'Control+Enter Meta+Enter');
+        this.splitButton.addEventListener('click', event => {
+            if (event.detail === 0) this.actions.splitTextBlock(this.activeEditable);
+        });
+
         const outdentButton = this.#actionButton(
             this.t.toolbar.outdent,
             () => this.#applyIndent('outdent'),
@@ -3833,6 +3852,7 @@ export default class TextToolbar {
             this.#toolbarItem('outdent', outdentButton),
             this.#toolbarItem('indent', indentButton),
             this.#toolbarItem('dropCap', this.dropCapButton),
+            this.#toolbarItem('splitTextBlock', this.splitButton),
             this.#separator(),
 
             // Host application extensions
@@ -3889,6 +3909,7 @@ export default class TextToolbar {
 
 
     updateActiveStates() {
+        this.splitButton.disabled = !textBlockCut(this.activeEditable);
         if (!(this.activeEditable instanceof HTMLElement)) {
             return;
         }

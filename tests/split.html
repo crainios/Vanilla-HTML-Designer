@@ -1,0 +1,69 @@
+<!doctype html><meta charset="utf-8">
+<link rel="stylesheet" href="../src/html-designer.css">
+<pre id="result">RUNNING</pre><div id="editor"></div>
+<script type="module">
+import HtmlDesigner from '../src/HtmlDesigner.js';
+const root = document.querySelector('#editor');
+const editor = new HtmlDesigner(root);
+const button = root.querySelector('[data-vhd-toolbar-key="splitTextBlock"]');
+const blocks = () => editor.getData().rows[0].columns[0].blocks;
+const zones = () => root.querySelectorAll('.vhd-editable-text');
+function check(ok, label) {
+    if (!ok) {
+        document.querySelector('#result').textContent = 'FAIL ' + label;
+        throw Error(label);
+    }
+}
+async function place(html, selector, offset) {
+    const project = editor.getData();
+    const column = project.rows[0].columns[0];
+    column.blocks = [{...column.blocks[0], content: html}];
+    editor.load(project);
+    const zone = zones()[0];
+    zone.focus();
+    getSelection().collapse(zone.querySelector(selector).firstChild, offset);
+    await new Promise(resolve => setTimeout(resolve, 30));
+    return zone;
+}
+const original = '<p style="text-align:center" data-vhd-composite-style="test"><a href="/blog"><b>abcd</b></a></p>';
+await place(original, 'b', 2);
+check(!button.disabled, 'enabled');
+button.dispatchEvent(new MouseEvent('mousedown', {bubbles:true, cancelable:true}));
+check(blocks().length === 2 && blocks()[0].id !== blocks()[1].id, 'two distinct blocks');
+check(zones()[1].contains(getSelection().anchorNode), 'focus');
+check([...zones()].every((zone,i) => zone.querySelector('p[data-vhd-composite-style="test"] a[href="/blog"] b')?.textContent === ['ab','cd'][i]
+    && zone.firstChild.style.textAlign === 'center'), 'formatting');
+editor.undo();
+check(blocks().length === 1 && blocks()[0].content === original && getSelection().anchorOffset === 2, 'undo');
+editor.redo();
+check(blocks().length === 2 && zones()[1].contains(getSelection().anchorNode), 'redo');
+const html = editor.getHtml();
+editor.load(editor.getData());
+check(html === editor.getHtml(), 'round trip');
+const second = zones()[1].closest('.vhd-block');
+second.querySelector('.vhd-block-control-insert-trigger').click();
+second.querySelector('[data-vhd-content-block="table"]').click();
+check(blocks().map(block => block.type).join() === 'text,table,text', 'insert table between parts');
+const zone = await place('<ol start="4"><li>one</li><li><b>two</b></li></ol>', 'b', 0);
+zone.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', ctrlKey:true, bubbles:true}));
+check(zones()[1]?.querySelector('ol')?.start === 5 && zones()[0].querySelectorAll('li').length === 1, 'list');
+await place('<blockquote><p>one</p><p>two</p></blockquote>', 'p:last-child', 0);
+button.click();
+check([...zones()].every(z => z.querySelectorAll('blockquote p').length === 1), 'quote boundary');
+await place('<p class="vhd-drop-cap">abcd</p><p><shortcode>{EMAIL}</shortcode></p>', 'p', 2);
+button.click();
+check(zones()[0].querySelector('.vhd-drop-cap') && !zones()[1].querySelector('.vhd-drop-cap'), 'drop cap');
+check(blocks()[1].content.includes('<shortcode>{EMAIL}</shortcode>'), 'token');
+for (const offset of [0,4]) {
+    await place('<p>abcd</p>', 'p', offset);
+    check(button.disabled, 'edge');
+}
+getSelection().selectAllChildren(zones()[0]);
+await new Promise(resolve => setTimeout(resolve, 30));
+check(button.disabled, 'selection');
+await place('<p>abc</p><pre class="vhd-code"><code>123</code></pre><p>def</p>', 'code', 1);
+check(button.disabled, 'code');
+await place('<p>abc</p><p><shortcode>{EMAIL}</shortcode></p><p>def</p>', '[data-vhd-shortcode]', 0);
+check(button.disabled, 'protected shortcode');
+document.querySelector('#result').textContent = 'PASS';
+</script>

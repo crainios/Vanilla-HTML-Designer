@@ -1,3 +1,15 @@
+## [0.8.27] - 2026-12-30
+
+### Added
+
+- Manually convert an HTML table in a Text block into an editable VHD table from Properties. Surrounding content stays in the same column. A single Undo restores the original block.
+
+## [0.8.26] - 2026-12-30
+
+### Added
+
+- Split a Text block at the caret from the paragraph toolbar or with Ctrl/Cmd + Enter. Both parts retain formatting and can be reunited with one Undo.
+
 ## [0.8.25] - 2026-11-18
 
 ### Changed

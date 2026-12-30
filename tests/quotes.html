@@ -1,0 +1,29 @@
+<!doctype html><meta charset="utf-8">
+<link rel="stylesheet" href="../src/html-designer.css">
+<pre id="result">RUNNING</pre><div id="editor"></div>
+<script type="module">
+import HtmlDesigner from '../src/HtmlDesigner.js';
+const root = document.querySelector('#editor');
+const result = document.querySelector('#result');
+const editor = new HtmlDesigner(root, {html:'<div><blockquote style="margin-left:0;border-radius:0;border-width:0 0 0 4px;border-color:#2070d2" data-vhd-quote-marks="none">Citation</blockquote></div>'});
+const quote = root.querySelector('blockquote');
+function fields() {
+    quote.click();
+    return [...root.querySelectorAll('.vhd-property-field input[type=number]')];
+}
+function check(expected) {
+    const actual = fields().map(input => input.value).join(',');
+    if (actual !== expected) {
+        result.textContent = 'FAIL ' + actual;
+        throw Error(expected);
+    }
+}
+check('0,4,0,0');
+for (const [index,value] of [[1,7],[0,2],[2,5],[3,12],[2,0],[3,0]]) {
+    const input = fields()[index];
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+}
+check('2,7,0,0');
+if (getComputedStyle(quote).borderLeftWidth === '7px' && new DOMParser().parseFromString(editor.getHtml(), 'text/html').querySelector('blockquote').style.borderLeftWidth === '7px') result.textContent = 'PASS';
+</script>

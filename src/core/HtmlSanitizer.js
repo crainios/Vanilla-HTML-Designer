@@ -9,11 +9,14 @@ const FORBIDDEN_ELEMENTS = new Set([
     'link',
     'template',
     'form',
-    'input',
     'button',
     'select',
     'option',
     'textarea'
+]);
+
+const CHECKBOX_ATTRIBUTES = new Set([
+    'type', 'class', 'checked', 'disabled', 'title', 'aria-label'
 ]);
 
 const SAFE_IFRAME_HOSTS = new Set([
@@ -51,10 +54,10 @@ function baseUrl() {
     return globalThis.location?.href || 'https://localhost/';
 }
 
-function sanitizeUrl(value, element, attribute) {
+export function sanitizeUrl(value, element, attribute) {
     const url = String(value || '').trim();
 
-    if (!url) {
+    if (!url || /[\x00-\x1f\x7f\\]/.test(url) || url.startsWith('//')) {
         return '';
     }
 
@@ -121,7 +124,22 @@ export function sanitizeHtml(value = '') {
     for (const element of elements) {
         const tag = element.tagName.toLowerCase();
 
-        if (FORBIDDEN_ELEMENTS.has(tag)) {
+        // Les listes interactives restent autonomes, sans association à un formulaire.
+        if (tag === 'input') {
+            if (element.type !== 'checkbox') {
+                element.remove();
+                continue;
+            }
+
+            for (const attribute of Array.from(element.attributes)) {
+                if (!CHECKBOX_ATTRIBUTES.has(attribute.name)) {
+                    element.removeAttribute(attribute.name);
+                }
+            }
+            continue;
+        }
+
+        if (element.namespaceURI !== 'http://www.w3.org/1999/xhtml' || FORBIDDEN_ELEMENTS.has(tag)) {
             element.remove();
             continue;
         }
@@ -133,7 +151,7 @@ export function sanitizeHtml(value = '') {
                     baseUrl()
                 );
 
-                if (!SAFE_IFRAME_HOSTS.has(source.hostname.toLowerCase())) {
+                if (source.protocol !== 'https:' || !SAFE_IFRAME_HOSTS.has(source.hostname.toLowerCase())) {
                     element.remove();
                     continue;
                 }
@@ -147,7 +165,7 @@ export function sanitizeHtml(value = '') {
             const name = attribute.name.toLowerCase();
 
             if (
-                name.startsWith('on')
+                name.startsWith('on') || name.startsWith('data-bs-')
                 || [
                     'srcdoc',
                     'srcset',

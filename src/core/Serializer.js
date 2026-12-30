@@ -1,5 +1,5 @@
 import BlockFactory from '../blocks/BlockFactory.js';
-import { sanitizeHtml } from './HtmlSanitizer.js';
+import { sanitizeHtml, sanitizeUrl } from './HtmlSanitizer.js?v=0.8.26';
 
 function escapeAttribute(value = '') {
     return String(value)
@@ -52,11 +52,11 @@ function serializeBlock(block) {
                 ? block.properties.textAlign
                 : 'left';
 
-            return `<h${level} style="text-align:${textAlign}">${block.content ?? ''}</h${level}>`;
+            return `<h${level} style="text-align:${textAlign}">${sanitizeHtml(block.content ?? '')}</h${level}>`;
         }
 
         case 'text':
-            return `<div class="vhd-text">${block.content ?? ''}</div>`;
+            return `<div class="vhd-text">${sanitizeHtml(block.content ?? '')}</div>`;
 
         case 'image': {
             if (!block.src) {
@@ -118,7 +118,7 @@ function serializeBlock(block) {
                 ? ' target="_blank" rel="noopener noreferrer"'
                 : '';
 
-            return `<p class="vhd-button-wrap" style="text-align:${escapeAttribute(align)}"><a class="vhd-button" href="${escapeAttribute(block.url || '#')}"${targetAttributes} style="${style}">${escapeText(block.text || 'Button')}</a></p>`;
+            return `<p class="vhd-button-wrap" style="text-align:${escapeAttribute(align)}"><a class="vhd-button" href="${escapeAttribute(sanitizeUrl(block.url, null, 'href') || '#')}"${targetAttributes} style="${style}">${escapeText(block.text || 'Button')}</a></p>`;
         }
 
         case 'table': {
@@ -258,7 +258,7 @@ function serializeBlock(block) {
                             ? [` colspan="${colSpan}"`]
                             : [])
                     ].join('');
-                    const content = cleanTableCellContent(cell?.content ?? '');
+                    const content = sanitizeHtml(cleanTableCellContent(cell?.content ?? ''));
 
                     return `<${tag}${scope}${verticalClass}${spanAttributes} style="${style}">${content}</${tag}>`;
                 }).join('');
@@ -273,7 +273,7 @@ function serializeBlock(block) {
             const divider = block.properties || {};
             const dividerColor = divider.color || '#9ca3af';
             const dividerWidth = Number.isFinite(Number(divider.width))
-                ? Math.max(1, Number(divider.width))
+                ? Math.max(0, Number(divider.width))
                 : 1;
             const dividerStyle = ['solid', 'dashed', 'dotted'].includes(divider.style)
                 ? divider.style
@@ -290,7 +290,7 @@ function serializeBlock(block) {
         }
 
         case 'spacer': {
-            const height = Math.max(0, Math.min(500, Number(block.height) || 0));
+            const height = Math.max(0, Math.min(500, Number(block.height ?? 32) || 0));
             return `<div class="vhd-spacer" style="height:${height}px" aria-hidden="true"></div>`;
         }
 

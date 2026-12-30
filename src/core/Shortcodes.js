@@ -284,16 +284,21 @@ export default class Shortcodes {
                     || (!keepForcedRendering && this.mode !== 'rendered')
                 ) return;
                 if (typeof html !== 'string') { showError(); return; }
-                const rendered = document.createElement(block ? 'div' : 'span');
+                const rendered = document.createElement('iframe');
                 rendered.className = 'vhd-shortcode-rendered';
-                rendered.dataset.vhdShortcodePreview = '';
+                rendered.title = source;
+                rendered.setAttribute('sandbox', '');
+                rendered.referrerPolicy = 'no-referrer';
                 rendered.inert = true;
-                rendered.style.cssText = block
-                    ? 'display:block;width:100%;min-width:100%;max-width:100%;box-sizing:border-box;pointer-events:none;'
-                    : 'display:inline-block;max-width:100%;min-width:0;vertical-align:middle;pointer-events:none;';
-                rendered.innerHTML = html;
-                preview.replaceChildren();
-                element.append(rendered);
+                rendered.style.cssText = 'border:0;max-width:100%;pointer-events:none;vertical-align:middle;' +
+                    (block ? 'width:100%;height:18rem;' : 'height:2em;');
+                const template = document.createElement('template');
+                template.innerHTML = html;
+                template.content.querySelectorAll('script,meta,base,iframe,object,embed').forEach(node => node.remove());
+                rendered.srcdoc = `<!doctype html><meta charset="utf-8">
+                    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; base-uri 'none'; form-action 'none'">
+                    <style>body{margin:0;font:1rem sans-serif}img{max-width:100%}</style>` + template.innerHTML;
+                preview.replaceChildren(rendered);
             }).catch(showError);
         });
     }

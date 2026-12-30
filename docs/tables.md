@@ -3,6 +3,16 @@
 Tables are native VHD content blocks. Their structure remains separate from ordinary text
 while every header and data cell is directly editable.
 
+## Converting an existing HTML table
+
+Click inside an HTML table in a Text block and choose **Convert to VHD table** in
+Properties. VHD splits the surrounding text into separate blocks in the same column,
+keeps merged cells and compatible formatting, and selects the first cell. Undo
+restores the original Text block in one step. Paste behaviour is unchanged.
+
+VHD asks before adapting complex headers or unsupported formatting. Nested tables,
+captions, overlapping cells and grids larger than 20,000 cells cannot be converted.
+
 ## Creating and editing a table
 
 Add a Table from the content `+` menu. New tables begin with a simple editable grid. The

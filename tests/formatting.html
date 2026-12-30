@@ -1,0 +1,84 @@
+<!doctype html><meta charset="utf-8">
+<link rel="stylesheet" href="../src/html-designer.css">
+<pre id="result">RUNNING</pre><div id="editor"></div><pre id="export"></pre>
+<script type="module">
+import HtmlDesigner from '../src/HtmlDesigner.js';
+import Grid from '../src/layout/Grid.js';
+import BlockFactory from '../src/blocks/BlockFactory.js';
+import HtmlImporter from '../src/core/HtmlImporter.js';
+const root = document.querySelector('#editor');
+const result = document.querySelector('#result');
+let checks = 0;
+function check(value, label) {
+    if (!value) throw Error(label);
+    checks++;
+}
+try {
+    const editor = new HtmlDesigner(root);
+    const row = Grid.createRow([2,1]);
+    Object.assign(row.properties, {backgroundColor:'#edf1fe',paddingTop:13,paddingBottom:0});
+    row.columns[0].properties.padding = 0;
+    const blocks = {};
+    for (const type of ['heading','text','image','button','divider','spacer','table','raw-html']) {
+        const block = BlockFactory.create(type);
+        blocks[type] = block;
+        row.columns[type === 'table' ? 1 : 0].blocks.push(block);
+    }
+    blocks.heading.content = 'Titre';
+    blocks.text.content = '<p class="vhd-drop-cap" data-vhd-drop-cap-lines="3" data-vhd-drop-cap-spacing="6" data-vhd-drop-cap-color="#123456" style="letter-spacing:2px;font-family:&quot;Times New Roman&quot;, serif;text-decoration-line:underline">Texte</p>';
+    blocks.image.src = '/tests/fixture.png';
+    blocks.image.properties = {width:53,align:'right',borderRadius:0};
+    blocks.button.properties = {paddingHorizontal:0,paddingVertical:0,borderRadius:0,backgroundColor:'#123456'};
+    blocks.divider.properties = {width:0,color:'#334455',style:'dashed'};
+    blocks.spacer.height = 0;
+    Object.assign(blocks.table.properties, {cellPadding:0,borderWidth:0});
+    blocks['raw-html'].html = '<strong>HTML</strong>';
+    Object.assign(blocks.table.rows[1][1].properties,{borderStyle:'dotted',borderTopEnabled:false,borderWidth:2});
+    editor.load({version:1,rows:[row]});
+    const find = selector => root.querySelector(selector);
+    const fields = selector => {
+        find(selector).click();
+        return [...root.querySelectorAll('.vhd-property-field input[type=number]')];
+    };
+    const spacing = fields('.vhd-drop-cap').at(-1);
+    spacing.value = '0';
+    spacing.dispatchEvent(new Event('input'));
+    check(find('.vhd-drop-cap').style.getPropertyValue('--vhd-drop-cap-spacing')==='0px','letter spacing');
+    check(fields('.vhd-block-divider')[0].value==='0','divider panel');
+    check(fields('.vhd-block-spacer')[0].value==='0','spacer panel');
+    check(fields('.vhd-block-button').map(input=>input.value).join(',')==='0,0,0','button panel');
+    check(fields('.vhd-block-image')[0].value==='53','image panel');
+    check(find('.vhd-image-resize-frame').style.width==='53%','image editor');
+    check(find('.vhd-block-divider hr').style.borderTopWidth==='0px','divider editor');
+    const rendered = [];
+    function compare(editorSelector, publicSelector, keys, pseudo=null) {
+        const css = getComputedStyle(find(editorSelector),pseudo);
+        for (const key of keys.split(' ')) rendered.push([publicSelector,pseudo,key,css.getPropertyValue(key)]);
+    }
+    compare('.vhd-row-editor','.vhd-row','background-color padding-top padding-bottom');
+    compare('.vhd-grid','.vhd-row','--vhd-grid-units');
+    compare('.vhd-column','.vhd-col','--vhd-span padding-left');
+    compare('.vhd-block-heading h2','h2','text-align');
+    compare('.vhd-drop-cap','.vhd-drop-cap','letter-spacing font-family text-decoration-line');
+    compare('.vhd-drop-cap','.vhd-drop-cap','color font-size margin-right line-height','::first-letter');
+    compare('.vhd-image-resize-frame img','.vhd-image img','border-radius');
+    compare('.vhd-preview-button','.vhd-button','padding-top padding-right background-color color border-radius');
+    compare('.vhd-block-divider hr','.vhd-divider','border-top-width border-top-style border-top-color');
+    compare('.vhd-block-table th','.vhd-table th','border-top-width padding-top background-color text-align vertical-align');
+    const data = document.createElement('pre');
+    data.id = 'styles';
+    data.textContent = btoa(JSON.stringify(rendered));
+    document.body.append(data);
+    const html = editor.getHtml();
+    document.querySelector('#export').textContent = btoa(unescape(encodeURIComponent(html)));
+    const copy = HtmlImporter.fromHtml(html).rows[0];
+    check(copy.properties.paddingTop===13 && copy.columns[0].properties.padding===0,'row and column import');
+    check(copy.columns[0].width===2 && copy.columns[1].width===1,'grid');
+    const table = copy.columns[1].blocks.find(b=>b.type==='table');
+    check(table.properties.borderWidth===0 && table.properties.cellPadding===0,'table import');
+    const cell = table.rows[1][1].properties;
+    check(cell.borderTopEnabled===false && cell.borderStyle==='dotted','individual table borders');
+    check(copy.columns[0].blocks.find(b=>b.type==='divider').properties.width===0,'divider import');
+    result.textContent = 'PASS '+checks;
+} catch(error) {result.textContent = 'FAIL '+error.stack;}
+</script>

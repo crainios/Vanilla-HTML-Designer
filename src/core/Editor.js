@@ -1,11 +1,13 @@
-import Shortcodes, { serializeShortcodes, shortcodeTextFragment, shortcodePlainText } from './Shortcodes.js?v=0.8.25';
+import Shortcodes, { serializeShortcodes, shortcodeTextFragment, shortcodePlainText } from './Shortcodes.js?v=0.8.26';
 import Grid from '../layout/Grid.js';
 import BlockFactory from '../blocks/BlockFactory.js';
-import Serializer from './Serializer.js';
+import Serializer from './Serializer.js?v=0.8.27';
 import History from './History.js';
-import TextToolbar from '../toolbar/TextToolbar.js?v=0.8.25';
-import HtmlImporter from './HtmlImporter.js';
-import { sanitizeHtml } from './HtmlSanitizer.js';
+import TextToolbar from '../toolbar/TextToolbar.js?v=0.8.26';
+import { textBlockCut, splitTextBlock } from './TextBlockSplitter.js';
+import HtmlImporter from './HtmlImporter.js?v=0.8.27';
+import { convertHtmlTable } from './TableConverter.js';
+import { sanitizeHtml, sanitizeUrl } from './HtmlSanitizer.js?v=0.8.26';
 
 function deepMerge(base, override) {
     const result = structuredClone(base);
@@ -170,6 +172,7 @@ export default class Editor {
             insertInlineImage: editable => this.#insertInlineImage(editable),
             insertVideo: editable => this.#insertVideo(editable),
             insertCode: editable => this.#insertInlineCode(editable),
+            splitTextBlock: editable => this.#splitTextBlock(editable),
             insertStructuredPaste: (html, editable, selection) =>
                 this.#insertStructuredPaste(html, editable, selection),
             status: (message, type) => this.setStatus(message, type)
@@ -1590,11 +1593,21 @@ export default class Editor {
                 }
             );
         } else {
+            if (type === 'color') {
+                const rgb = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(value);
+                if (rgb) value = '#' + rgb.slice(1).map(n => Number(n).toString(16).padStart(2, '0')).join('');
+                if (/^#[0-9a-f]{3}$/i.test(value)) value = value.replace(/[0-9a-f]/gi, digit => digit + digit);
+            }
             input.value = value;
             input.addEventListener(
                 'input',
                 () => {
                     this.#remember();
+                    if (type === 'number' && input.value !== '') {
+                        const number = input.valueAsNumber;
+                        if (input.min && number < Number(input.min)) input.value = input.min;
+                        if (input.max && number > Number(input.max)) input.value = input.max;
+                    }
                     onInput(input.value, input);
                 }
             );
@@ -2003,7 +2016,7 @@ export default class Editor {
 
         if (kind === 'column') {
             panel.append(
-                this.#propertyField(this.t.properties.background, 'color', target.properties.backgroundColor || '#fafbfc', value => {
+                this.#propertyField(this.t.properties.background, 'color', target.properties.backgroundColor || element.closest('.vhd-row-editor')?.style.backgroundColor || '#ffffff', value => {
                     target.properties.backgroundColor = value; element.style.backgroundColor = value;
                 }),
                 this.#propertyField(this.t.properties.padding, 'number', target.properties.padding ?? 10, value => {
@@ -2161,7 +2174,7 @@ export default class Editor {
                     target.url || '',
                     value => {
                         target.url = value.trim();
-                        if (link) link.href = target.url || '#';
+                        if (link) link.href = sanitizeUrl(target.url, link, 'href') || '#';
                     }
                 ),
                 this.#propertyField(
@@ -2552,38 +2565,47 @@ export default class Editor {
             });
         };
 
-        const quoteBorderWidth = Number.parseFloat(
-            quote.style.borderTopWidth || quote.style.borderWidth
-        );
+        // Read resolved pixels (including em-based defaults) without losing explicit zeros.
+        const css = getComputedStyle(quote);
+        const pixels = (value, fallback) => {
+            const number = Number.parseFloat(value);
+            return Number.isFinite(number) ? number : fallback;
+        };
+        const color = (value, fallback) => {
+            const rgb = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(value);
+            return rgb ? '#' + rgb.slice(1).map(n => Number(n).toString(16).padStart(2, '0')).join('') : fallback;
+        };
 
         panel.append(
-            this.#propertyField(this.t.properties.quoteBackground, 'color', quote.style.backgroundColor || '#f7f8fa', update(value => {
+            this.#propertyField(this.t.properties.quoteBackground, 'color', color(css.backgroundColor, '#f7f8fa'), update(value => {
                 quote.style.backgroundColor = value;
             })),
-            this.#propertyField(this.t.properties.quoteBorderColor, 'color', quote.style.borderColor || '#d8dde5', update(value => {
+            this.#propertyField(this.t.properties.quoteBorderColor, 'color', color(css.borderLeftColor, '#d8dde5'), update(value => {
                 quote.style.borderColor = value;
             })),
-            this.#propertyField(this.t.properties.quoteBorderWidth, 'number', Number.isFinite(quoteBorderWidth) ? quoteBorderWidth : 1, update(value => {
+            this.#propertyField(this.t.properties.quoteBorderWidth, 'number', pixels(css.borderTopWidth, 1), update(value => {
                 const width = `${Math.max(0, Number(value))}px`;
 
-                quote.style.removeProperty('border-width');
                 quote.style.borderTopWidth = width;
                 quote.style.borderRightWidth = width;
                 quote.style.borderBottomWidth = width;
-                quote.style.removeProperty('border-left-width');
             }), { min: 0, max: 20, step: 1 }),
-            this.#propertyField(this.t.properties.quoteBorderStyle, 'select', quote.style.borderStyle || 'solid', update(value => {
+            this.#propertyField(this.t.properties.quoteBorderWidth + ' (' + this.t.properties.left + ')', 'number', pixels(css.borderLeftWidth, 4), update(value => {
+                quote.style.borderLeftWidth = `${Math.max(0, Number(value))}px`;
+            }), { min: 0, max: 20, step: 1 }),
+            this.#propertyField(this.t.properties.quoteBorderStyle, 'select', css.borderTopStyle || 'solid', update(value => {
                 quote.style.borderStyle = value;
+                this.#selectQuoteProperties(quote, block, editable);
             }), [
                 ['solid', this.t.properties.borderSolid],
                 ['dashed', this.t.properties.borderDashed],
                 ['dotted', this.t.properties.borderDotted],
                 ['none', this.t.properties.borderNone]
             ]),
-            this.#propertyField(this.t.properties.borderRadius, 'number', Number.parseFloat(quote.style.borderRadius) || 6, update(value => {
+            this.#propertyField(this.t.properties.borderRadius, 'number', pixels(css.borderTopLeftRadius, 6), update(value => {
                 quote.style.borderRadius = `${Math.max(0, Number(value))}px`;
             }), { min: 0, max: 100, step: 1 }),
-            this.#propertyField(this.t.properties.quoteIndent, 'number', Number.parseFloat(quote.style.marginLeft) || 32, update(value => {
+            this.#propertyField(this.t.properties.quoteIndent, 'number', pixels(css.marginLeft, 32), update(value => {
                 quote.style.marginLeft = `${Math.max(0, Number(value))}px`;
             }), { min: 0, max: 300, step: 1 }),
             this.#propertyField(this.t.properties.quoteMarks, 'select', quote.dataset.vhdQuoteMarks || 'ornamental', update(value => {
@@ -2606,7 +2628,7 @@ export default class Editor {
         const color = paragraph.dataset.vhdDropCapColor || '#1f2937';
         const spacing = Math.min(
             40,
-            Math.max(0, Math.round(Number(paragraph.dataset.vhdDropCapSpacing) || 6))
+            Math.max(0, Math.round(Number(paragraph.dataset.vhdDropCapSpacing ?? 6) || 0))
         );
         const computed = window.getComputedStyle(paragraph);
         const fontSize = Number.parseFloat(computed.fontSize) || 16;
@@ -4641,7 +4663,70 @@ export default class Editor {
         probe.querySelectorAll('br').forEach(element => element.remove());
 
         return probe.textContent.trim() !== ''
-            || Boolean(probe.querySelector('img, video, iframe, pre, table, hr'));
+            || Boolean(probe.querySelector('img, video, audio, iframe, pre, table, hr, input'));
+    }
+
+    #showTableConversion(editable, table) {
+        this.tableConversionAction?.remove();
+        this.tableConversionAction = null;
+        if (!table || !editable?.contains(table) || this.disabledContentBlocks.has('table')
+            || table.closest('[data-vhd-shortcode],[contenteditable="false"]')) return;
+
+        const action = this.#propertyAction(this.t.properties.convertTable,
+            () => this.#convertTable(editable, table), 'vhd-convert-table-button');
+        action.addEventListener('mousedown', event => event.preventDefault());
+        this.propertiesPanel.append(action);
+        this.tableConversionAction = action;
+    }
+
+    #convertTable(editable, table) {
+        const { wrapper, block } = this.#editableBlockContext(editable);
+        if (block?.type !== 'text' || !this.canvas.contains(editable)
+            || !editable.contains(table) || this.disabledContentBlocks.has('table')) return;
+        const result = editable.contains(table.parentElement?.closest('table')) ? null : convertHtmlTable(table);
+        if (!result) {
+            window.alert(this.t.properties.unsupportedTable);
+            return;
+        }
+        if (result.warn && !window.confirm(this.t.properties.conversionWarning)) return;
+
+        const before = document.createRange();
+        before.selectNodeContents(editable);
+        const after = before.cloneRange();
+        const parent = table.parentElement;
+        const boundary = parent !== editable && parent.matches('.vhd-table-wrap')
+            && parent.children.length === 1 && parent.textContent.trim() === table.textContent.trim()
+            ? parent : table;
+        before.setEndBefore(boundary);
+        after.setStartAfter(boundary);
+        const left = this.#fragmentHtml(before.cloneContents());
+        const right = this.#fragmentHtml(after.cloneContents());
+        const replacements = [result.block];
+        if (this.#hasMeaningfulHtml(left)) replacements.unshift({ ...block, content: left });
+        if (this.#hasMeaningfulHtml(right)) {
+            const next = structuredClone(block);
+            if (replacements.length > 1) next.id = BlockFactory.create('text').id;
+            replacements.push({ ...next, content: right });
+        }
+        const { rowIndex, columnIndex, blockIndex } = wrapper.dataset;
+        const blocks = this.project.rows[rowIndex].columns[columnIndex].blocks;
+        const original = { rowIndex, columnIndex, blockIndex, tableIndex: [...editable.querySelectorAll('table')].indexOf(table) };
+        const converted = { nativeTableId: result.block.id };
+        this.#remember();
+        this.#splitCarets.set(this.history.past.at(-1), { here: original, inverse: converted });
+        blocks.splice(Number(blockIndex), 1, ...replacements);
+        this.#hideSelectionMenu();
+        this.render();
+        this.#focusSplit(converted);
+        this.#emit('change', { source: 'block:convert-table', blockId: result.block.id });
+    }
+
+    #focusNativeTable(id) {
+        const cell = this.canvas.querySelector(
+            `.vhd-table-editor[data-block-id="${CSS.escape(id)}"] [contenteditable="true"]`
+        );
+        cell?.focus();
+        if (cell) window.getSelection().collapse(cell, 0);
     }
 
     #tableBlockFromElement(table) {
@@ -4718,6 +4803,73 @@ export default class Editor {
         }
 
         return range;
+    }
+
+    #splitCarets = new WeakMap();
+
+    #focusSplit({ rowIndex, columnIndex, blockIndex, offset, path, tableIndex, nativeTableId }) {
+        if (nativeTableId) return this.#focusNativeTable(nativeTableId);
+        const wrapper = this.canvas.querySelector(
+            `.vhd-block[data-row-index="${rowIndex}"][data-column-index="${columnIndex}"][data-block-index="${blockIndex}"]`
+        );
+        const editable = wrapper?.querySelector('.vhd-editable-text');
+        if (!editable) return;
+        this.#selectProperties('block', this.#editableBlockContext(editable).block, wrapper);
+        editable.focus();
+        if (tableIndex != null) {
+            const table = editable.querySelectorAll('table')[tableIndex];
+            this.#showTableConversion(editable, table);
+            window.getSelection().collapse(table?.querySelector('th,td') || editable, 0);
+            return;
+        }
+        const range = document.createRange();
+        const target = path?.reduce((node, index) => node?.childNodes[index], editable);
+        if (target) {
+            range.setStart(target, Math.min(offset, target.length ?? target.childNodes.length));
+        } else {
+            let node = editable;
+            while (node.firstChild?.nodeType === Node.ELEMENT_NODE
+                && !node.firstChild.matches('img,br,hr,pre,iframe,video,input,[contenteditable="false"],[data-vhd-shortcode]')) {
+                node = node.firstChild;
+            }
+            range.setStart(node, 0);
+        }
+        range.collapse(true);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        this.textToolbar.setActiveEditable(editable);
+    }
+
+    #splitTextBlock(editable) {
+        const cut = textBlockCut(editable);
+        if (!cut || !this.canvas.contains(editable)) return;
+        const { wrapper, block } = this.#editableBlockContext(editable);
+        if (block?.type !== 'text') return;
+        const { rowIndex, columnIndex } = wrapper.dataset;
+        const blockIndex = Number(wrapper.dataset.blockIndex);
+        const blocks = this.project.rows[rowIndex].columns[columnIndex].blocks;
+        const [left, right] = splitTextBlock(editable, cut, p => this.#removeDropCap(p));
+        const before = this.#fragmentHtml(left);
+        const after = this.#fragmentHtml(right);
+        if (!before || !after) return;
+
+        const next = { ...structuredClone(block), id: BlockFactory.create('text').id, content: after };
+        const selection = window.getSelection();
+        const path = [];
+        for (let node = selection.anchorNode; node !== editable; node = node.parentNode) {
+            path.unshift(Array.prototype.indexOf.call(node.parentNode.childNodes, node));
+        }
+        const original = { rowIndex, columnIndex, blockIndex, path, offset: selection.anchorOffset };
+        const following = { rowIndex, columnIndex, blockIndex: blockIndex + 1, offset: 0 };
+        this.#remember();
+        this.#splitCarets.set(this.history.past.at(-1), { here: original, inverse: following });
+        // Removing the focused editable fires blur, which writes to its old block.
+        blocks.splice(blockIndex, 1, { ...block, content: before }, next);
+        this.#hideSelectionMenu();
+        this.render();
+        this.#focusSplit(following);
+        this.#emit('change', { source: 'block:split', blockId: block.id, insertedBlockId: next.id });
     }
 
     #insertStructuredPaste(html, element, savedSelection = null) {
@@ -5134,6 +5286,9 @@ export default class Editor {
             });
 
             element.addEventListener('keyup', event => {
+                const node = window.getSelection()?.anchorNode;
+                const anchor = node instanceof Element ? node : node?.parentElement;
+                this.#showTableConversion(element, anchor?.closest('table'));
                 if (
                     event.shiftKey
                     || [
@@ -5220,7 +5375,9 @@ export default class Editor {
                 const index = editables.indexOf(element);
                 if (event.shiftKey || event.key.toLowerCase() === 'y') this.redo();
                 else this.undo();
-                this.canvas.querySelectorAll('[contenteditable="true"]')[index]?.focus();
+                if (!this.canvas.contains(document.activeElement)) {
+                    this.canvas.querySelectorAll('[contenteditable="true"]')[index]?.focus();
+                }
                 return;
             }
             const selection = window.getSelection();
@@ -5234,6 +5391,15 @@ export default class Editor {
                 ? range.startContainer
                 : range.startContainer.parentElement;
             const codeCaret = startElement?.closest?.('[data-vhd-code-caret]');
+
+            if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)
+                && !event.altKey && !event.shiftKey && !event.isComposing
+                && element.matches('.vhd-editable-text') && !startElement?.closest('pre')
+                && !this.textToolbar.disabledToolbarButtons.has('splitTextBlock')) {
+                event.preventDefault();
+                this.#splitTextBlock(element);
+                return;
+            }
 
             if (
                 range.collapsed
@@ -5768,6 +5934,12 @@ export default class Editor {
             ).forEach(item => item.classList.remove('is-selected'));
         });
 
+        if (element.classList.contains('vhd-editable-text')) {
+            element.addEventListener('click', event => {
+                if (event.cancelBubble) this.#showTableConversion(element, event.target.closest('table'));
+            });
+        }
+
         element.addEventListener('vhd:heading-level', event => {
             if (block.type !== 'heading') {
                 return;
@@ -5784,7 +5956,7 @@ export default class Editor {
             block.level = level;
 
             const replacement = document.createElement(`h${level}`);
-            replacement.innerHTML = block[property] || '';
+            replacement.innerHTML = sanitizeHtml(block[property] || '');
             replacement.style.textAlign = ['left', 'center', 'right', 'justify'].includes(
                 element.style.textAlign
             )
@@ -8637,7 +8809,7 @@ export default class Editor {
                     td.colSpan = colSpan;
                 }
 
-                td.innerHTML = cell.content || '';
+                td.innerHTML = sanitizeHtml(cell.content || '');
                 this.#editable(td, cell, 'content');
 
                 const selectCell = (event, extend = false) => {
@@ -9030,7 +9202,7 @@ export default class Editor {
             } else if (typeof rendered === 'string') {
                 const container = document.createElement('div');
                 container.className = 'vhd-plugin-block-content';
-                container.innerHTML = rendered;
+                container.innerHTML = sanitizeHtml(rendered);
                 wrapper.append(container);
             } else if (rendered != null) {
                 console.warn(
@@ -9048,7 +9220,7 @@ export default class Editor {
 
         if (block.type === 'heading') {
             const heading = document.createElement(`h${block.level || 2}`);
-            heading.innerHTML = block.content || '';
+            heading.innerHTML = sanitizeHtml(block.content || '');
             heading.style.textAlign = ['left', 'center', 'right', 'justify'].includes(
                 block.properties?.textAlign
             )
@@ -9062,7 +9234,7 @@ export default class Editor {
             const text = document.createElement('div');
             text.className = 'vhd-editable-text';
             text.dataset.placeholder = this.t.editor.textPlaceholder;
-            text.innerHTML = block.content || '';
+            text.innerHTML = sanitizeHtml(block.content || '');
             this.#editable(text, block, 'content');
             wrapper.append(text);
         }
@@ -9089,7 +9261,7 @@ export default class Editor {
 
             const preview = document.createElement('a');
             preview.className = 'vhd-preview-button';
-            preview.href = block.url || '#';
+            preview.href = sanitizeUrl(block.url, preview, 'href') || '#';
             preview.target = block.properties?.target === '_blank' ? '_blank' : '_self';
 
             if (preview.target === '_blank') {
@@ -9145,6 +9317,9 @@ export default class Editor {
         wrapper.addEventListener('click', event => {
             event.stopPropagation();
             this.#selectProperties('block', block, wrapper);
+            if (block.type === 'text') {
+                this.#showTableConversion(wrapper.querySelector('.vhd-editable-text'), event.target.closest('table'));
+            }
         });
 
         return wrapper;
@@ -9377,6 +9552,7 @@ export default class Editor {
     }
 
     render() {
+        this.#showTableConversion(null, null);
         this.canvas.replaceChildren();
 
         const content = document.createElement('div');
@@ -9396,7 +9572,7 @@ export default class Editor {
             rowElement.className = 'vhd-row-editor';
             rowElement.dataset.rowId = row.id;
             row.properties ??= { backgroundColor: '#ffffff', paddingTop: 0, paddingBottom: 0 };
-            rowElement.style.backgroundColor = row.properties.backgroundColor;
+            rowElement.style.backgroundColor = row.properties.backgroundColor || '#ffffff';
             rowElement.style.paddingTop = `${row.properties.paddingTop ?? 0}px`;
             rowElement.style.paddingBottom = `${row.properties.paddingBottom ?? 0}px`;
             rowElement.addEventListener('click', event => {
@@ -9432,6 +9608,7 @@ export default class Editor {
 
             const grid = document.createElement('div');
             grid.className = 'vhd-grid';
+            grid.style.gap = '1rem';
             const gridUnits = row.columns.reduce((total, column) => total + column.width, 0);
             grid.style.setProperty('--vhd-grid-units', gridUnits);
 
@@ -9444,7 +9621,7 @@ export default class Editor {
                 column.properties ??= { backgroundColor: '', padding: 10 };
                 column.properties.backgroundColor ??= '';
                 columnElement.style.backgroundColor =
-                    column.properties.backgroundColor || '#fafbfc';
+                    column.properties.backgroundColor || 'transparent';
                 columnElement.style.padding = `${column.properties.padding ?? 10}px`;
                 columnElement.addEventListener('click', event => {
                     if (event.target === columnElement) {
@@ -9539,6 +9716,13 @@ export default class Editor {
         this.render();
     }
 
+    #restoreSplitCaret(state, opposite) {
+        const caret = this.#splitCarets.get(state);
+        if (!caret) return;
+        this.#splitCarets.set(opposite, { here: caret.inverse, inverse: caret.here });
+        this.#focusSplit(caret.here);
+    }
+
     undo() {
         const state = this.history.undo(this.project);
 
@@ -9546,6 +9730,7 @@ export default class Editor {
             this.project = state;
             this.#emit('change', { source: 'undo' });
             this.render();
+            this.#restoreSplitCaret(state, this.history.future.at(-1));
         }
     }
 
@@ -9556,6 +9741,7 @@ export default class Editor {
             this.project = state;
             this.#emit('change', { source: 'redo' });
             this.render();
+            this.#restoreSplitCaret(state, this.history.past.at(-1));
         }
     }
 }

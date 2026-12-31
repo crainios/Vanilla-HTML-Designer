@@ -1,3 +1,9 @@
+## [0.8.28] - 2026-12-31
+
+### Added
+
+- The Split menu can insert a blank section at the caret. Choose a column layout, then undo or redo the entire operation in one step.
+
 ## [0.8.27] - 2026-12-30
 
 ### Added

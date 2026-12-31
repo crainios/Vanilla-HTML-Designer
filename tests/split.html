@@ -5,7 +5,13 @@
 import HtmlDesigner from '../src/HtmlDesigner.js';
 const root = document.querySelector('#editor');
 const editor = new HtmlDesigner(root);
-const button = root.querySelector('[data-vhd-toolbar-key="splitTextBlock"]');
+const dropdown = root.querySelector('[data-vhd-toolbar-key="splitTextBlock"]');
+const button = dropdown.querySelector('.vhd-toolbar-dropdown-trigger');
+function choose(index = 0) {
+    button.click();
+    check(!dropdown.querySelector('.vhd-toolbar-menu').hidden, 'open split menu');
+    dropdown.querySelectorAll('.vhd-toolbar-menu-item')[index].click();
+}
 const blocks = () => editor.getData().rows[0].columns[0].blocks;
 const zones = () => root.querySelectorAll('.vhd-editable-text');
 function check(ok, label) {
@@ -28,7 +34,7 @@ async function place(html, selector, offset) {
 const original = '<p style="text-align:center" data-vhd-composite-style="test"><a href="/blog"><b>abcd</b></a></p>';
 await place(original, 'b', 2);
 check(!button.disabled, 'enabled');
-button.dispatchEvent(new MouseEvent('mousedown', {bubbles:true, cancelable:true}));
+choose();
 check(blocks().length === 2 && blocks()[0].id !== blocks()[1].id, 'two distinct blocks');
 check(zones()[1].contains(getSelection().anchorNode), 'focus');
 check([...zones()].every((zone,i) => zone.querySelector('p[data-vhd-composite-style="test"] a[href="/blog"] b')?.textContent === ['ab','cd'][i]
@@ -48,10 +54,10 @@ const zone = await place('<ol start="4"><li>one</li><li><b>two</b></li></ol>', '
 zone.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', ctrlKey:true, bubbles:true}));
 check(zones()[1]?.querySelector('ol')?.start === 5 && zones()[0].querySelectorAll('li').length === 1, 'list');
 await place('<blockquote><p>one</p><p>two</p></blockquote>', 'p:last-child', 0);
-button.click();
+choose();
 check([...zones()].every(z => z.querySelectorAll('blockquote p').length === 1), 'quote boundary');
 await place('<p class="vhd-drop-cap">abcd</p><p><shortcode>{EMAIL}</shortcode></p>', 'p', 2);
-button.click();
+choose();
 check(zones()[0].querySelector('.vhd-drop-cap') && !zones()[1].querySelector('.vhd-drop-cap'), 'drop cap');
 check(blocks()[1].content.includes('<shortcode>{EMAIL}</shortcode>'), 'token');
 for (const offset of [0,4]) {
@@ -65,5 +71,44 @@ await place('<p>abc</p><pre class="vhd-code"><code>123</code></pre><p>def</p>', 
 check(button.disabled, 'code');
 await place('<p>abc</p><p><shortcode>{EMAIL}</shortcode></p><p>def</p>', '[data-vhd-shortcode]', 0);
 check(button.disabled, 'protected shortcode');
+await place(original, 'b', 2);
+const initial = editor.getData();
+choose(1);
+check(root.querySelectorAll('dialog[open] [data-layout]').length === 8, 'all layouts');
+root.querySelector('dialog[open] .vhd-secondary-button').click();
+await new Promise(resolve => setTimeout(resolve, 50));
+check(JSON.stringify(editor.getData()) === JSON.stringify(initial) && getSelection().anchorOffset === 2, 'cancel');
+choose(1);
+root.querySelector('[data-layout="three"]').click();
+await new Promise(resolve => setTimeout(resolve, 50));
+const rows = editor.getData().rows;
+check(rows.length === 3 && rows[1].columns.length === 3, 'insert section');
+check(rows[1].columns.every(c => c.blocks.length === 1 && c.blocks[0].type === 'text' && c.blocks[0].content === '<p></p>'), 'empty columns');
+check(zones()[0].querySelector('a b').textContent === 'ab' && zones()[4].querySelector('a b').textContent === 'cd', 'section formatting');
+check(zones()[1].contains(getSelection().anchorNode), 'new section focus');
+editor.undo();
+check(editor.getData().rows.length === 1 && blocks()[0].content === original && getSelection().anchorOffset === 2, 'section undo');
+editor.redo();
+check(editor.getData().rows.length === 3 && zones()[1].contains(getSelection().anchorNode), 'section redo');
+const row = initial.rows[0];
+const column = row.columns[0];
+const side = id => ({...column, id, blocks: [{...column.blocks[0], id: id + '-text', content: id}]});
+column.width = 2;
+column.blocks.push(...side('trailing').blocks);
+row.columns = [side('left'), column, side('right')];
+editor.load(initial);
+zones()[1].focus();
+getSelection().collapse(zones()[1].querySelector('b').firstChild, 2);
+await new Promise(resolve => setTimeout(resolve, 30));
+choose(1);
+root.querySelector('[data-layout="twoWideLeft"]').click();
+await new Promise(resolve => setTimeout(resolve, 50));
+const [top, middle, bottom] = editor.getData().rows;
+check(middle.columns.map(c => c.width).join() === '2,1', 'unequal layout');
+check(top.columns[0].blocks[0].content === 'left' && !top.columns[2].blocks.length
+    && !bottom.columns[0].blocks.length && bottom.columns[2].blocks[0].content === 'right'
+    && bottom.columns[1].blocks[1].content === 'trailing', 'column order');
+editor.undo();
+check(editor.getData().rows.length === 1 && zones()[1].contains(getSelection().anchorNode), 'multi-column undo');
 document.querySelector('#result').textContent = 'PASS';
 </script>

@@ -34,7 +34,8 @@ The second row contains paragraph and document commands:
 - Citation
 - Alignment
 - Decrease and Increase indent
-- Split text block (Ctrl/Cmd + Enter) splits a Text block at the caret in the same column. A selection or an empty half disables the action. Inside code the shortcut still exits the code area.
+- **Split → Split into text blocks** (Ctrl/Cmd + Enter) splits a Text block at the caret in the same column. A selection or an empty half disables the action. Inside code the shortcut still exits the code area.
+- **Split → Insert a section** opens a layout chooser. The new section contains one empty Text block per column. The sections above and below retain their original widths and styles. Earlier columns stay above and later columns move below. Escape cancels. Undo restores the original section and caret in one step.
 - Drop cap
 - Custom host actions, when configured
 - Shortcode source/rendered mode

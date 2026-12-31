@@ -3,7 +3,7 @@ import Grid from '../layout/Grid.js';
 import BlockFactory from '../blocks/BlockFactory.js';
 import Serializer from './Serializer.js?v=0.8.27';
 import History from './History.js';
-import TextToolbar from '../toolbar/TextToolbar.js?v=0.8.26';
+import TextToolbar from '../toolbar/TextToolbar.js?v=0.8.28';
 import { textBlockCut, splitTextBlock } from './TextBlockSplitter.js';
 import HtmlImporter from './HtmlImporter.js?v=0.8.27';
 import { convertHtmlTable } from './TableConverter.js';
@@ -173,6 +173,7 @@ export default class Editor {
             insertVideo: editable => this.#insertVideo(editable),
             insertCode: editable => this.#insertInlineCode(editable),
             splitTextBlock: editable => this.#splitTextBlock(editable),
+            insertSection: this.#availableLayouts().length ? editable => this.#chooseSplitLayout(editable) : null,
             insertStructuredPaste: (html, editable, selection) =>
                 this.#insertStructuredPaste(html, editable, selection),
             status: (message, type) => this.setStatus(message, type)
@@ -4841,7 +4842,43 @@ export default class Editor {
         this.textToolbar.setActiveEditable(editable);
     }
 
-    #splitTextBlock(editable) {
+    #chooseSplitLayout(editable) {
+        if (!textBlockCut(editable)) return;
+        const range = window.getSelection().getRangeAt(0).cloneRange();
+        const dialog = document.createElement('dialog');
+        dialog.className = 'vhd-split-dialog';
+        const title = document.createElement('h3');
+        title.textContent = this.t.toolbar.insertSection;
+        dialog.setAttribute('aria-label', title.textContent);
+        const choices = document.createElement('div');
+        choices.className = 'vhd-split-layouts';
+        for (const [name, widths, label] of this.#availableLayouts()) {
+            const button = this.#layoutButton(widths, label);
+            button.dataset.layout = name;
+            button.append(document.createTextNode(label));
+            button.addEventListener('click', () => dialog.close(name));
+            choices.append(button);
+        }
+        const cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.className = 'vhd-secondary-button';
+        cancel.textContent = this.t.editor.cancel;
+        cancel.addEventListener('click', () => dialog.close());
+        dialog.append(title, choices, cancel);
+        dialog.addEventListener('close', () => {
+            dialog.remove();
+            if (!this.canvas.contains(editable) || !editable.contains(range.startContainer)) return;
+            editable.focus({ preventScroll: true });
+            const selection = window.getSelection();
+            selection.removeAllRanges();
+            selection.addRange(range);
+            if (dialog.returnValue) this.#splitTextBlock(editable, dialog.returnValue);
+        }, { once: true });
+        this.root.append(dialog);
+        dialog.showModal();
+    }
+
+    #splitTextBlock(editable, preset = null) {
         const cut = textBlockCut(editable);
         if (!cut || !this.canvas.contains(editable)) return;
         const { wrapper, block } = this.#editableBlockContext(editable);
@@ -4861,15 +4898,38 @@ export default class Editor {
             path.unshift(Array.prototype.indexOf.call(node.parentNode.childNodes, node));
         }
         const original = { rowIndex, columnIndex, blockIndex, path, offset: selection.anchorOffset };
-        const following = { rowIndex, columnIndex, blockIndex: blockIndex + 1, offset: 0 };
+        const following = preset
+            ? { rowIndex: Number(rowIndex) + 1, columnIndex: 0, blockIndex: 0, offset: 0 }
+            : { rowIndex, columnIndex, blockIndex: blockIndex + 1, offset: 0 };
         this.#remember();
         this.#splitCarets.set(this.history.past.at(-1), { here: original, inverse: following });
         // Removing the focused editable fires blur, which writes to its old block.
-        blocks.splice(blockIndex, 1, { ...block, content: before }, next);
+        const first = { ...block, content: before };
+        if (preset) {
+            const row = this.project.rows[rowIndex];
+            const middle = this.#populateRowWithDefaultText(Grid.createPreset(preset));
+            const bottom = Grid.createRow(row.columns.map(column => column.width));
+            bottom.properties = structuredClone(row.properties);
+            // Keep each block once, in column reading order, with the original widths.
+            row.columns.forEach((column, index) => {
+                const target = bottom.columns[index];
+                target.properties = structuredClone(column.properties);
+                if (index === Number(columnIndex)) {
+                    target.blocks = [next, ...column.blocks.splice(blockIndex + 1)];
+                    column.blocks[blockIndex] = first;
+                } else if (index > Number(columnIndex)) {
+                    target.blocks = column.blocks;
+                    column.blocks = [];
+                }
+            });
+            this.project.rows.splice(Number(rowIndex) + 1, 0, middle, bottom);
+        } else {
+            blocks.splice(blockIndex, 1, first, next);
+        }
         this.#hideSelectionMenu();
         this.render();
         this.#focusSplit(following);
-        this.#emit('change', { source: 'block:split', blockId: block.id, insertedBlockId: next.id });
+        this.#emit('change', { source: preset ? 'section:split' : 'block:split', blockId: block.id, insertedBlockId: next.id });
     }
 
     #insertStructuredPaste(html, element, savedSelection = null) {
@@ -9434,6 +9494,31 @@ export default class Editor {
         return wrapper;
     }
 
+    #availableLayouts() {
+        return Object.entries(Grid.presets)
+            .filter(([name]) => !this.disabledSections.has(name))
+            .map(([name, widths]) => [name, widths, this.t.layout[name]]);
+    }
+
+    #layoutButton(widths, title) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'vhd-row-choice';
+        button.title = title;
+        button.setAttribute('aria-label', title);
+        const preview = document.createElement('span');
+        preview.className = 'vhd-layout-preview';
+        preview.setAttribute('aria-hidden', 'true');
+        for (const width of widths) {
+            const cell = document.createElement('span');
+            cell.className = 'vhd-layout-preview-cell';
+            cell.style.flex = `${width} 1 0`;
+            preview.append(cell);
+        }
+        button.append(preview);
+        return button;
+    }
+
     #createRowChooser(insertIndex = null) {
         const chooser = document.createElement('div');
         chooser.className = 'vhd-row-chooser';
@@ -9451,16 +9536,7 @@ export default class Editor {
         menu.className = 'vhd-row-add-menu';
         menu.hidden = true;
 
-        const presets = [
-            ['one', [1], this.t.layout.one],
-            ['twoEqual', [1, 1], this.t.layout.twoEqual],
-            ['twoWideLeft', [2, 1], this.t.layout.twoWideLeft],
-            ['twoWideRight', [1, 2], this.t.layout.twoWideRight],
-            ['three', [1, 1, 1], this.t.layout.three],
-            ['four', [1, 1, 1, 1], this.t.layout.four],
-            ['five', [1, 1, 1, 1, 1], this.t.layout.five],
-            ['six', [1, 1, 1, 1, 1, 1], this.t.layout.six]
-        ].filter(([name]) => !this.disabledSections.has(name));
+        const presets = this.#availableLayouts();
 
         if (!presets.length) {
             chooser.hidden = true;
@@ -9468,24 +9544,7 @@ export default class Editor {
         }
 
         for (const [name, widths, title] of presets) {
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.className = 'vhd-row-choice';
-            button.title = title;
-            button.setAttribute('aria-label', title);
-
-            const preview = document.createElement('span');
-            preview.className = 'vhd-layout-preview';
-
-            widths.forEach(width => {
-                const cell = document.createElement('span');
-                cell.className = 'vhd-layout-preview-cell';
-                cell.style.flex = `${width} 1 0`;
-                cell.setAttribute('aria-hidden', 'true');
-                preview.append(cell);
-            });
-
-            button.append(preview);
+            const button = this.#layoutButton(widths, title);
 
             button.addEventListener('click', event => {
                 event.stopPropagation();

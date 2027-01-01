@@ -3,6 +3,19 @@
 Tables are native VHD content blocks. Their structure remains separate from ordinary text
 while every header and data cell is directly editable.
 
+## Table width
+
+Select a cell and use **Table width** in Properties.
+
+- **Automatic** fills the available width. This is the default for existing tables.
+- **Minimum width** fills the available width but never shrinks below the chosen pixel value.
+- **Fixed width** uses the chosen pixel value even in a wider column.
+
+The two pixel modes start at 800 px. On narrow screens the table scrolls horizontally
+inside its column. Individual column widths remain percentages of the table width.
+The JSON properties are `widthMode` (`auto`, `minimum`, `fixed`) and `widthPx`
+(a positive integer). HTML import reads pixel widths and minimum widths.
+
 ## Converting an existing HTML table
 
 Click inside an HTML table in a Text block and choose **Convert to VHD table** in

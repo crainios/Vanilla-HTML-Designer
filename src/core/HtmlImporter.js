@@ -1,5 +1,5 @@
 import Grid from '../layout/Grid.js';
-import { createTableBlock } from './TableConverter.js';
+import { createTableBlock } from './TableConverter.js?v=0.8.29';
 import BlockFactory from '../blocks/BlockFactory.js';
 import { sanitizeHtml } from './HtmlSanitizer.js';
 

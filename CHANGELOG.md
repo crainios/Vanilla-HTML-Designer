@@ -1,3 +1,9 @@
+## [0.8.29] - 2027-01-01
+
+### Added
+
+- Tables support automatic, minimum and fixed widths with horizontal scrolling in the editor and exported HTML. Column proportions remain percentage-based.
+
 ## [0.8.28] - 2026-12-31
 
 ### Added

@@ -1,12 +1,13 @@
 import Shortcodes, { serializeShortcodes, shortcodeTextFragment, shortcodePlainText } from './Shortcodes.js?v=0.8.26';
 import Grid from '../layout/Grid.js';
 import BlockFactory from '../blocks/BlockFactory.js';
-import Serializer from './Serializer.js?v=0.8.27';
+import Serializer from './Serializer.js?v=0.8.29';
 import History from './History.js';
 import TextToolbar from '../toolbar/TextToolbar.js?v=0.8.28';
 import { textBlockCut, splitTextBlock } from './TextBlockSplitter.js';
-import HtmlImporter from './HtmlImporter.js?v=0.8.27';
-import { convertHtmlTable } from './TableConverter.js';
+import HtmlImporter from './HtmlImporter.js?v=0.8.29';
+import { convertHtmlTable } from './TableConverter.js?v=0.8.29';
+import { tableWidth, readTableWidth } from './TableWidth.js';
 import { sanitizeHtml, sanitizeUrl } from './HtmlSanitizer.js?v=0.8.26';
 
 function deepMerge(base, override) {
@@ -1941,6 +1942,61 @@ export default class Editor {
         }
     }
 
+    #tableWidthFields(block, element) {
+        const labels = this.t.properties;
+        const initial = tableWidth(block.properties);
+        const pixels = document.createElement('label');
+        pixels.className = 'vhd-property-field';
+        const caption = document.createElement('span');
+        const input = document.createElement('input');
+        input.type = 'number';
+        input.min = '1';
+        input.step = '1';
+        input.value = String(initial.width);
+        pixels.append(caption, input);
+
+        const syncField = mode => {
+            pixels.style.display = mode === 'auto' ? 'none' : '';
+            input.disabled = mode === 'auto';
+            caption.textContent = (mode === 'fixed' ? labels.tableWidthFixed : labels.tableWidthMinimum) + ' (px)';
+        };
+        syncField(initial.mode);
+        const update = () => {
+            const { css } = tableWidth(block.properties);
+            const table = element.querySelector('.vhd-table-scroll > table');
+            table.style.cssText = `table-layout:fixed;border-collapse:collapse;${css}`;
+            this.#emit('change', { source: 'table:width', blockId: block.id });
+        };
+        const modeField = this.#propertyField(labels.tableWidth, 'select', initial.mode, mode => {
+            block.properties.widthMode = mode;
+            syncField(mode);
+            if (mode !== 'auto') block.properties.widthPx = Number(input.value);
+            update();
+        }, [
+            ['auto', labels.tableWidthAuto],
+            ['minimum', labels.tableWidthMinimum],
+            ['fixed', labels.tableWidthFixed]
+        ]);
+
+        // Keep a single undo entry while the user types a pixel value.
+        let editing = false;
+        input.addEventListener('input', () => {
+            const value = input.valueAsNumber;
+            if (!Number.isSafeInteger(value) || value < 1 || value === tableWidth(block.properties).width) return;
+            if (!editing) this.#remember();
+            editing = true;
+            block.properties.widthPx = value;
+            update();
+        });
+        const finish = () => {
+            editing = false;
+            input.value = String(tableWidth(block.properties).width);
+        };
+        input.addEventListener('change', finish);
+        input.addEventListener('blur', finish);
+        return [modeField, pixels];
+    }
+
     #selectProperties(kind, target, element) {
         this.root.querySelectorAll('.vhd-selected').forEach(item => item.classList.remove('vhd-selected'));
         element?.classList.add('vhd-selected');
@@ -2273,6 +2329,7 @@ export default class Editor {
                         ['no', this.t.properties.no]
                     ]
                 ),
+                ...this.#tableWidthFields(target, element),
                 this.#propertyField(
                     this.t.properties.tableBorderColor,
                     'color',
@@ -4732,6 +4789,7 @@ export default class Editor {
 
     #tableBlockFromElement(table) {
         const block = BlockFactory.create('table');
+        Object.assign(block.properties, readTableWidth(table));
         const sourceRows = Array.from(table.rows);
         const columnCount = Math.max(
             1,
@@ -6300,16 +6358,22 @@ export default class Editor {
         const updateGeometry = () => {
             const tableWidth = table.offsetWidth;
             const tableHeight = table.offsetHeight;
+            const resizeLayer = tableScroll.querySelector('.vhd-table-resize-layer');
+            if (resizeLayer) {
+                resizeLayer.style.width = `${tableWidth}px`;
+                resizeLayer.style.height = `${tableHeight}px`;
+            }
 
             /*
              * The selection layer is attached to the table preview rather
              * than the horizontally scrolling wrapper. This allows its top
              * and left selector margins to remain visible outside the table.
              */
-            layer.style.width = `${tableWidth}px`;
+            const visibleWidth = Math.min(tableWidth, tableScroll.clientWidth);
+            layer.style.width = `${visibleWidth}px`;
             layer.style.height = `${tableHeight}px`;
             layer.style.left =
-                `${tableScroll.offsetLeft + table.offsetLeft - tableScroll.scrollLeft}px`;
+                `${tableScroll.offsetLeft + table.offsetLeft}px`;
             layer.style.top =
                 `${tableScroll.offsetTop + table.offsetTop}px`;
 
@@ -6319,8 +6383,12 @@ export default class Editor {
             Array.from(columnSelectors.children)
                 .forEach((selector, index) => {
                     const width = widths[index] ?? 0;
-                    selector.style.left = `${cumulative}%`;
-                    selector.style.width = `${width}%`;
+                    const start = cumulative * tableWidth / 100 - tableScroll.scrollLeft;
+                    const left = Math.max(0, start);
+                    const right = Math.min(visibleWidth, start + width * tableWidth / 100);
+                    selector.hidden = right <= left;
+                    selector.style.left = `${left}px`;
+                    selector.style.width = `${Math.max(0, right - left)}px`;
                     cumulative += width;
                 });
 
@@ -6402,6 +6470,7 @@ export default class Editor {
             : null;
 
         resizeObserver?.observe(table);
+        resizeObserver?.observe(tableScroll);
 
         Array.from(table.rows ?? []).forEach(row => {
             resizeObserver?.observe(row);
@@ -7670,7 +7739,7 @@ export default class Editor {
         document.addEventListener('pointercancel', onEnd, true);
     }
 
-    #createTableResizeLayer(preview, block, tableScroll, table) {
+    #createTableResizeLayer(preview, block, table) {
         const widths = this.#normalizeTableColumnWidths(block);
 
         if (widths.length <= 1) {
@@ -7680,16 +7749,6 @@ export default class Editor {
         const layer = document.createElement('div');
         layer.className = 'vhd-table-resize-layer';
         layer.setAttribute('aria-hidden', 'true');
-
-        const updateLayerGeometry = () => {
-            const width = Math.max(
-                table.offsetWidth,
-                tableScroll.clientWidth
-            );
-
-            layer.style.width = `${width}px`;
-            layer.style.height = `${table.offsetHeight}px`;
-        };
 
         const applyWidths = () => {
             const current = this.#normalizeTableColumnWidths(block);
@@ -7827,14 +7886,7 @@ export default class Editor {
             layer.append(handle);
         }
 
-        requestAnimationFrame(() => {
-            updateLayerGeometry();
-            applyWidths();
-        });
-
-        tableScroll.addEventListener('scroll', updateLayerGeometry, {
-            passive: true
-        });
+        requestAnimationFrame(applyWidths);
 
         return layer;
     }
@@ -8745,7 +8797,7 @@ export default class Editor {
 
         const table = document.createElement('table');
         table.className = 'vhd-table';
-        table.style.width = '100%';
+        table.style.cssText = tableWidth(properties).css;
         table.style.borderCollapse = 'collapse';
         table.style.tableLayout = 'fixed';
 
@@ -9067,7 +9119,6 @@ export default class Editor {
         const resizeLayer = this.#createTableResizeLayer(
             preview,
             block,
-            tableScroll,
             table
         );
 
@@ -9775,9 +9826,20 @@ export default class Editor {
         this.render();
     }
 
-    #restoreSplitCaret(state, opposite) {
+    #renderHistory(state, opposite) {
+        const id = this.canvas.querySelector('.vhd-selected .vhd-table-editor')?.dataset.blockId;
+        this.render();
         const caret = this.#splitCarets.get(state);
-        if (!caret) return;
+        if (!caret) {
+            if (id) {
+                const table = this.canvas.querySelector(`.vhd-table-editor[data-block-id="${CSS.escape(id)}"]`);
+                if (table) {
+                    const { block, wrapper } = this.#editableBlockContext(table);
+                    this.#selectProperties('block', block, wrapper);
+                } else this.#resetPropertiesPanel();
+            }
+            return;
+        }
         this.#splitCarets.set(opposite, { here: caret.inverse, inverse: caret.here });
         this.#focusSplit(caret.here);
     }
@@ -9788,8 +9850,7 @@ export default class Editor {
         if (state) {
             this.project = state;
             this.#emit('change', { source: 'undo' });
-            this.render();
-            this.#restoreSplitCaret(state, this.history.future.at(-1));
+            this.#renderHistory(state, this.history.future.at(-1));
         }
     }
 
@@ -9799,8 +9860,7 @@ export default class Editor {
         if (state) {
             this.project = state;
             this.#emit('change', { source: 'redo' });
-            this.render();
-            this.#restoreSplitCaret(state, this.history.past.at(-1));
+            this.#renderHistory(state, this.history.past.at(-1));
         }
     }
 }

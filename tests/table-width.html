@@ -1,0 +1,73 @@
+<!doctype html><meta charset="utf-8">
+<link rel="stylesheet" href="../src/html-designer.css">
+<link rel="stylesheet" href="../src/vhd-content.css">
+<pre id="result">RUNNING</pre>
+<div id="editor" style="width:960px"></div>
+<div id="published" style="width:360px"></div>
+<script type="module">
+import HtmlDesigner from '../src/HtmlDesigner.js';
+import fr from '../src/lang/fr.js';
+const root = document.querySelector('#editor');
+const output = document.querySelector('#published');
+const editor = new HtmlDesigner(root, {translations:fr, html:
+    '<table><colgroup><col style="width:30%"><col style="width:70%"></colgroup>'
+    + '<tr><th>A</th><th>B</th></tr><tr><td colspan="2">C</td></tr></table>'});
+const query = selector => root.querySelector(selector);
+const block = () => editor.getData().rows[0].columns[0].blocks[0];
+const table = () => query('.vhd-table-scroll table');
+const mode = () => query('option[value="minimum"]')?.parentElement;
+const pixels = () => mode().closest('label').nextElementSibling.querySelector('input');
+const wait = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+function check(ok, label) {
+    if (!ok) {
+        document.querySelector('#result').textContent = 'FAIL ' + label;
+        throw Error(label);
+    }
+}
+function set(field, value) {
+    field.value = value;
+    field.dispatchEvent(new Event('input', {bubbles:true}));
+}
+table().querySelector('th').focus();
+check(mode().value === 'auto' && pixels().disabled, 'legacy');
+check(table().offsetWidth === table().parentElement.clientWidth, 'automatic');
+set(mode(), 'minimum');
+check(pixels().value === '800' && !pixels().disabled, 'default');
+for (const value of ['1','12','120','1200']) set(pixels(), value);
+pixels().dispatchEvent(new Event('change'));
+await wait();
+check(table().offsetWidth === 1200 && table().parentElement.scrollWidth >= 1200, 'minimum editor');
+check(query('.vhd-table-resize-layer').offsetWidth === 1200, 'resize handles');
+table().parentElement.scrollLeft = 400;
+await wait();
+check(table().parentElement.scrollLeft > 0 && query('.vhd-table-column-selector').hidden, 'scroll selectors');
+editor.undo();
+check(table().offsetWidth === 800 && pixels().value === '800', 'undo pixel edit');
+editor.redo();
+check(table().offsetWidth === 1200 && pixels().value === '1200', 'redo pixel edit');
+for (const choice of ['minimum', 'fixed', 'auto']) {
+    table().querySelector('th').focus();
+    set(mode(), choice);
+    if (choice !== 'auto') set(pixels(), '500');
+    await wait();
+    const expected = choice === 'fixed' ? 500 : table().parentElement.clientWidth;
+    check(table().offsetWidth === expected, choice + ' editor width ' + table().offsetWidth);
+    check(query('.vhd-table-resize-layer').offsetWidth === expected, 'layer width');
+    const html = editor.getHtml();
+    output.innerHTML = html;
+    const published = output.querySelector('table');
+    const wrap = published.parentElement;
+    check(output.scrollWidth === output.clientWidth, 'no outer overflow');
+    check(published.offsetWidth === (choice === 'auto' ? wrap.clientWidth : 500), choice + ' public narrow');
+    output.style.width = '1000px';
+    check(published.offsetWidth === (choice === 'fixed' ? 500 : wrap.clientWidth), choice + ' public wide');
+    output.style.width = '360px';
+    editor.load(JSON.parse(JSON.stringify(editor.getData())));
+    check(table().offsetWidth === expected, choice + ' JSON');
+    editor.loadHtml(html);
+    const b = block();
+    check((b.properties.widthMode ?? 'auto') === choice && table().offsetWidth === expected, choice + ' HTML');
+    check(b.properties.columnWidths.join() === '30,70' && b.rows[1][0].properties.colspan === 2, 'proportions and merge');
+}
+document.querySelector('#result').textContent = 'PASS';
+</script>

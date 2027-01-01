@@ -1,10 +1,10 @@
-import Editor from './core/Editor.js?v=0.8.28';
-import Serializer from './core/Serializer.js?v=0.8.27';
+import Editor from './core/Editor.js?v=0.8.29';
+import Serializer from './core/Serializer.js?v=0.8.29';
 import BlockFactory from './blocks/BlockFactory.js';
 import EventBus from './core/EventBus.js';
 import PluginManager from './core/PluginManager.js';
-import { VERSION } from './version.js?v=0.8.28';
-import en from './lang/en.js?v=0.8.28';
+import { VERSION } from './version.js?v=0.8.29';
+import en from './lang/en.js?v=0.8.29';
 
 export default class HtmlDesigner {
     static renderJson(json) {

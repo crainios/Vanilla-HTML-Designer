@@ -1,3 +1,4 @@
+import { tableWidth } from './TableWidth.js';
 import BlockFactory from '../blocks/BlockFactory.js';
 import { sanitizeHtml, sanitizeUrl } from './HtmlSanitizer.js?v=0.8.26';
 
@@ -266,7 +267,8 @@ function serializeBlock(block) {
                 return `<tr>${cells}</tr>`;
             }).join('');
 
-            return `<div class="vhd-table-wrap"><table class="vhd-table" style="table-layout:fixed">${colgroup}<tbody>${rows}</tbody></table></div>`;
+            const { css } = tableWidth(properties);
+            return `<div class="vhd-table-wrap" style="max-width:100%;overflow-x:auto"><table class="vhd-table" style="table-layout:fixed;${css}">${colgroup}<tbody>${rows}</tbody></table></div>`;
         }
 
         case 'divider': {

@@ -1,3 +1,4 @@
+import { readTableWidth } from './TableWidth.js';
 import BlockFactory from '../blocks/BlockFactory.js';
 import { serializeShortcodes } from './Shortcodes.js?v=0.8.26';
 import { sanitizeHtml } from './HtmlSanitizer.js?v=0.8.26';
@@ -21,6 +22,7 @@ export function createTableBlock(element, manual = false) {
         return null;
     }
 
+    Object.assign(block.properties, readTableWidth(table));
     const rowElements = Array.from(table.rows ?? []);
 
     if (!rowElements.length) {
